@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<title>Calculadora de Custo — Knowledge Base (Bedrock + S3 Vectors)</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<style>
+			:root {
+				--bg: #0b0b10;
+				--panel: #121218;
+				--border: #2a2a36;
+				--text: #e7e7ee;
+				--muted: #b9b9c6;
+				--accent: #22c55e;
+				--mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+				--sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, 'Apple Color Emoji', 'Segoe UI Emoji';
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				font-family: var(--sans);
+				color: var(--text);
+				background: linear-gradient(to bottom, #0b0b10, #0e0e14);
+			}
+			.container {
+				max-width: 1120px;
+				margin: 0 auto;
+				padding: 24px;
+			}
+			h1 {
+				margin: 0 0 12px;
+				font-weight: 700;
+				letter-spacing: 0.2px;
+			}
+			.note {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: 12px;
+				padding: 16px;
+				color: var(--muted);
+				line-height: 1.6;
+				margin-bottom: 16px;
+			}
+			.note strong {
+				color: var(--text);
+			}
+			.note .exemplo {
+				margin-top: 8px;
+				font-family: var(--mono);
+				font-size: 12px;
+				color: #d2d2da;
+			}
+			.grid {
+				display: grid;
+				gap: 16px;
+				grid-template-columns: repeat(1, minmax(0, 1fr));
+			}
+			@media (min-width: 768px) {
+				.grid {
+					grid-template-columns: repeat(2, 1fr);
+				}
+			}
+			@media (min-width: 1024px) {
+				.grid {
+					grid-template-columns: repeat(4, 1fr);
+				}
+			}
+
+			.card {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: 12px;
+				padding: 16px;
+			}
+			.card h3 {
+				margin: 0 0 6px;
+			}
+			.sub {
+				color: var(--muted);
+				font-size: 12px;
+			}
+			.row {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				gap: 8px;
+				margin: 8px 0;
+			}
+			.key {
+				color: #d7d7e0;
+				font-size: 14px;
+			}
+			.val {
+				text-align: right;
+				font-size: 14px;
+			}
+			.val .usd {
+				font-family: var(--mono);
+				color: #fff;
+			}
+			.val .brl {
+				font-family: var(--mono);
+				color: var(--accent);
+			}
+			.val strong {
+				font-weight: 700;
+			}
+			.inputs {
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				gap: 8px;
+				margin: 8px 0 12px;
+			}
+			.field {
+				display: grid;
+				gap: 6px;
+			}
+			.field label {
+				color: #d7d7e0;
+				font-size: 13px;
+			}
+			.field input {
+				appearance: none;
+				outline: none;
+				width: 100%;
+				background: #0d0d12;
+				border: 1px solid var(--border);
+				color: var(--text);
+				padding: 10px 12px;
+				border-radius: 10px;
+				font-family: var(--mono);
+			}
+			.muted {
+				color: var(--muted);
+				font-size: 12px;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="container">
+			<h1>Calculadora de Custo — Knowledge Base (Bedrock + S3 Vectors)</h1>
+
+			<div class="note">
+				<div class="tit" style="font-weight: 600; color: #fff; margin-bottom: 4px">Como ler os números</div>
+				<ul style="margin: 8px 0 0 18px; padding: 0">
+					<li><strong>Tokens</strong>: tamanho total do conteúdo preparado (quanto maior, maior o custo inicial).</li>
+					<li><strong>Perguntas/mês</strong>: volume mensal de buscas dos usuários.</li>
+					<li><strong>One-time</strong>: custo único de preparação/indexação dos conteúdos.</li>
+					<li><strong>Armazenamento/mês</strong>: manter os vetores salvos para consulta.</li>
+					<li><strong>Por pergunta</strong>: custo médio de cada pergunta (busca + modelo).</li>
+					<li><strong>Total mensal</strong>: perguntas do mês + armazenamento.</li>
+				</ul>
+			</div>
+
+			<div class="grid">
+				<!-- Leve -->
+				<div class="card" id="card-leve">
+					<h3>Leve</h3>
+					<div class="sub">Tokens: <span class="mono" id="leve-tokens">1,000,000</span> · Perguntas/mês: <span class="mono" id="leve-queries">50</span></div>
+					<div class="row">
+						<div class="key">One-time</div>
+						<div class="val"><span class="usd" id="leve-onetime"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Armazenamento/mês</div>
+						<div class="val"><span class="usd" id="leve-storage"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Por pergunta</div>
+						<div class="val"><span class="usd" id="leve-perq"></span></div>
+					</div>
+					<div class="row">
+						<div class="key"><strong>Total mensal</strong></div>
+						<div class="val"><strong class="usd" id="leve-monthly"></strong></div>
+					</div>
+				</div>
+
+				<!-- Moderado -->
+				<div class="card" id="card-moderado">
+					<h3>Moderado</h3>
+					<div class="sub">
+						Tokens: <span class="mono" id="moderado-tokens">5,000,000</span> · Perguntas/mês: <span class="mono" id="moderado-queries">200</span>
+					</div>
+					<div class="row">
+						<div class="key">One-time</div>
+						<div class="val"><span class="usd" id="moderado-onetime"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Armazenamento/mês</div>
+						<div class="val"><span class="usd" id="moderado-storage"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Por pergunta</div>
+						<div class="val"><span class="usd" id="moderado-perq"></span></div>
+					</div>
+					<div class="row">
+						<div class="key"><strong>Total mensal</strong></div>
+						<div class="val"><strong class="usd" id="moderado-monthly"></strong></div>
+					</div>
+				</div>
+
+				<!-- Grande -->
+				<div class="card" id="card-grande">
+					<h3>Grande</h3>
+					<div class="sub">
+						Tokens: <span class="mono" id="grande-tokens">10,000,000</span> · Perguntas/mês: <span class="mono" id="grande-queries">800</span>
+					</div>
+					<div class="row">
+						<div class="key">One-time</div>
+						<div class="val"><span class="usd" id="grande-onetime"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Armazenamento/mês</div>
+						<div class="val"><span class="usd" id="grande-storage"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Por pergunta</div>
+						<div class="val"><span class="usd" id="grande-perq"></span></div>
+					</div>
+					<div class="row">
+						<div class="key"><strong>Total mensal</strong></div>
+						<div class="val"><strong class="usd" id="grande-monthly"></strong></div>
+					</div>
+				</div>
+
+				<!-- Dinâmico -->
+				<div class="card" id="card-dyn">
+					<h3>Seu cenário</h3>
+					<div class="sub">Mude <strong>somente</strong> os dois campos abaixo.</div>
+					<div class="inputs">
+						<div class="field">
+							<label>Tokens</label>
+							<input type="number" id="dyn-tokens" step="1000" value="2000000" />
+						</div>
+						<div class="field">
+							<label>Perguntas/mês</label>
+							<input type="number" id="dyn-queries" step="10" value="120" />
+						</div>
+					</div>
+					<div class="row">
+						<div class="key">One-time</div>
+						<div class="val"><span class="usd" id="dyn-onetime"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Armazenamento/mês</div>
+						<div class="val"><span class="usd" id="dyn-storage"></span></div>
+					</div>
+					<div class="row">
+						<div class="key">Por pergunta</div>
+						<div class="val"><span class="usd" id="dyn-perq"></span></div>
+					</div>
+					<div class="row">
+						<div class="key"><strong>Total mensal</strong></div>
+						<div class="val"><strong class="usd" id="dyn-monthly"></strong></div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<script>
+			// ==== Helpers ====
+			const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+			const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+			const kbToGB = (kb) => kb / 1024 / 1024;
+			const kbToTB = (kb) => kbToGB(kb) / 1024;
+			const fmtUSD = (x, dec = 6) => `US$ ${Number(x).toFixed(dec)}`;
+
+			// ==== Defaults (us-east-1) ====
+			const DEFAULTS = {
+				pricing: {
+					titanPer1k: 0.00002, // Titan Embeddings v2 (US$ / 1k tokens)
+					s3vStoragePerGbMonth: 0.06, // Storage S3 Vectors (US$ / GB·mês)
+					s3vPutPerGb: 0.2, // PUT S3 Vectors (US$ / GB) — one-time
+					s3vApiPerMillion: 2.5, // API S3 Vectors (US$ / 1.000.000 consultas)
+					s3vTier1PerTb: 0.004, // Dados processados (US$ / TB) até 100k vetores
+					s3vTier2PerTb: 0.002, // Dados processados (US$ / TB) acima de 100k vetores
+					novaLiteInputPer1k: 0.00006, // Amazon Nova Lite input (US$ / 1k tokens)
+					novaLiteOutputPer1k: 0.00024, // Amazon Nova Lite output (US$ / 1k tokens)
+					dataAutomationPerPage: 0.01, // Opcional
+				},
+				corpus: {
+					corpusTokens: 5_000_000,
+					chunkTokens: 800,
+					overlapTokens: 200,
+					dims: 1024,
+					bytesPerDim: 4, // float32
+					filterableMetaKB: 1.0,
+					nonFilterableMetaKB: 1.0,
+					keyKB: 0.17,
+				},
+				query: {
+					queriesPerMonth: 200,
+					questionTokens: 80,
+					systemTokens: 150,
+					contextChunks: 5,
+					contextTokensPerChunk: 400,
+					outputTokens: 500,
+					scanFraction: 1.0, // fração do índice varrida por consulta
+					overrideVectorsProcessed: '', // se preencher, usa este valor
+				},
+				extras: { useDataAutomation: false, pages: 0 },
+			};
+
+			function calculateCosts(state) {
+				const { pricing, corpus, query, extras } = state;
+
+				const chunk = Math.max(1, num(corpus.chunkTokens, 800));
+				const overlap = clamp(num(corpus.overlapTokens, 0), 0, chunk - 1);
+				const step = Math.max(1, chunk - overlap);
+
+				const corpusTokens = Math.max(0, num(corpus.corpusTokens, 0));
+				const vectors = Math.ceil(corpusTokens / step);
+				const duplicationFactor = chunk / step; // >= 1
+				const embeddingTokens = Math.round(corpusTokens * duplicationFactor);
+
+				const vectorDataKB = (num(corpus.dims, 1024) * num(corpus.bytesPerDim, 4)) / 1024; // bytes->KB
+				const QUERY_AVG_KB = vectorDataKB + num(corpus.filterableMetaKB, 1) + num(corpus.keyKB, 0.17);
+				const STORAGE_AVG_KB = QUERY_AVG_KB + num(corpus.nonFilterableMetaKB, 1);
+
+				const storageKB = vectors * STORAGE_AVG_KB;
+				const storageGB = kbToGB(storageKB);
+
+				// One-time
+				const embeddingsUSD = (embeddingTokens / 1000) * num(pricing.titanPer1k);
+				const putUSD = storageGB * num(pricing.s3vPutPerGb);
+				const dataAutomationUSD = extras.useDataAutomation ? num(extras.pages, 0) * num(pricing.dataAutomationPerPage) : 0;
+				const oneTimeUSD = embeddingsUSD + putUSD + dataAutomationUSD;
+
+				// Mensal storage
+				const storageMonthlyUSD = storageGB * num(pricing.s3vStoragePerGbMonth);
+
+				// Retrieval por consulta
+				const apiPerQuery = num(pricing.s3vApiPerMillion) / 1_000_000;
+				let processedVectors = vectors * clamp(num(query.scanFraction, 1), 0, 1);
+				const override = String(query.overrideVectorsProcessed || '').trim();
+				if (override.length > 0) {
+					const ov = Math.max(0, Math.floor(num(override)));
+					if (ov > 0) processedVectors = Math.min(vectors, ov);
+				}
+
+				const tier1Vecs = Math.min(processedVectors, 100_000);
+				const tier2Vecs = Math.max(0, processedVectors - 100_000);
+				const tier1TB = kbToTB(tier1Vecs * QUERY_AVG_KB);
+				const tier2TB = kbToTB(tier2Vecs * QUERY_AVG_KB);
+				const dataCost = tier1TB * num(pricing.s3vTier1PerTb) + tier2TB * num(pricing.s3vTier2PerTb);
+				const retrievalPerQueryUSD = apiPerQuery + dataCost;
+
+				// LLM por consulta
+				const inputTokens =
+					Math.max(0, num(query.questionTokens)) +
+					Math.max(0, num(query.systemTokens)) +
+					Math.max(0, num(query.contextChunks)) * Math.max(0, num(query.contextTokensPerChunk));
+				const outputTokens = Math.max(0, num(query.outputTokens));
+				const llmPerQueryUSD = (inputTokens / 1000) * num(pricing.novaLiteInputPer1k) + (outputTokens / 1000) * num(pricing.novaLiteOutputPer1k);
+
+				const perQueryUSD = retrievalPerQueryUSD + llmPerQueryUSD;
+				const monthlyQueriesUSD = perQueryUSD * Math.max(0, num(query.queriesPerMonth));
+				const monthlyRecurringUSD = monthlyQueriesUSD + storageMonthlyUSD;
+
+				return {
+					oneTimeUSD,
+					storageMonthlyUSD,
+					perQueryUSD,
+					monthlyRecurringUSD,
+				};
+			}
+
+			function scenario(tokens, queries) {
+				const state = JSON.parse(JSON.stringify(DEFAULTS));
+				state.corpus.corpusTokens = tokens;
+				state.query.queriesPerMonth = queries;
+				return calculateCosts(state);
+			}
+
+			function render() {
+				// Presets
+				const leve = scenario(1_000_000, 50);
+				document.getElementById('leve-onetime').textContent = fmtUSD(leve.oneTimeUSD);
+				document.getElementById('leve-storage').textContent = fmtUSD(leve.storageMonthlyUSD);
+				document.getElementById('leve-perq').textContent = fmtUSD(leve.perQueryUSD);
+				document.getElementById('leve-monthly').textContent = fmtUSD(leve.monthlyRecurringUSD);
+
+				const moderado = scenario(5_000_000, 200);
+				document.getElementById('moderado-onetime').textContent = fmtUSD(moderado.oneTimeUSD);
+				document.getElementById('moderado-storage').textContent = fmtUSD(moderado.storageMonthlyUSD);
+				document.getElementById('moderado-perq').textContent = fmtUSD(moderado.perQueryUSD);
+				document.getElementById('moderado-monthly').textContent = fmtUSD(moderado.monthlyRecurringUSD);
+
+				const grande = scenario(10_000_000, 800);
+				document.getElementById('grande-onetime').textContent = fmtUSD(grande.oneTimeUSD);
+				document.getElementById('grande-storage').textContent = fmtUSD(grande.storageMonthlyUSD);
+				document.getElementById('grande-perq').textContent = fmtUSD(grande.perQueryUSD);
+				document.getElementById('grande-monthly').textContent = fmtUSD(grande.monthlyRecurringUSD);
+
+				// Dinâmico
+				const dynTokens = Number(document.getElementById('dyn-tokens').value || 0);
+				const dynQueries = Number(document.getElementById('dyn-queries').value || 0);
+				const dyn = scenario(dynTokens, dynQueries);
+				document.getElementById('dyn-onetime').textContent = fmtUSD(dyn.oneTimeUSD);
+				document.getElementById('dyn-storage').textContent = fmtUSD(dyn.storageMonthlyUSD);
+				document.getElementById('dyn-perq').textContent = fmtUSD(dyn.perQueryUSD);
+				document.getElementById('dyn-monthly').textContent = fmtUSD(dyn.monthlyRecurringUSD);
+			}
+
+			document.addEventListener('DOMContentLoaded', () => {
+				render();
+				document.getElementById('dyn-tokens').addEventListener('input', render);
+				document.getElementById('dyn-queries').addEventListener('input', render);
+			});
+		</script>
+	</body>
+</html>
